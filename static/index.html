@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marico AI Telecaller · Call Simulator</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e5e7eb; --brand:#0b5cad;
+          --ok:#127a3e; --warn:#a15c00; --bad:#b42318; --chip:#eef2f7; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari",sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:10px 18px; background:#fff; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; }
+  header .sub { color:var(--muted); font-size:12px; }
+  main { display:grid; grid-template-columns: 300px minmax(420px,1fr) 380px; gap:12px; padding:12px; height:calc(100vh - 52px); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; min-height:0; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0; padding:10px 12px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+  .scroll { overflow:auto; min-height:0; }
+  .col { display:flex; flex-direction:column; gap:12px; min-height:0; }
+  /* queue */
+  .q { padding:8px 12px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .q:hover { background:#f8fafc; } .q.sel { background:#e8f0fb; }
+  .q .n { font-weight:600; } .q .m { color:var(--muted); font-size:12px; }
+  .q.blocked { opacity:.55; cursor:not-allowed; }
+  .chip { display:inline-block; background:var(--chip); border-radius:999px; padding:1px 8px; font-size:11px; margin-right:4px; }
+  .chip.bad { background:#fde8e8; color:var(--bad); } .chip.ok { background:#e6f4ea; color:var(--ok); } .chip.warn { background:#fff4e0; color:var(--warn); }
+  /* call */
+  .callhead { padding:12px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .callhead .t { font-weight:600; font-size:15px; }
+  .transcript { flex:1; padding:12px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:80%; padding:8px 11px; border-radius:12px; white-space:pre-wrap; }
+  .msg.agent { background:#eef4fc; align-self:flex-start; border-top-left-radius:3px; }
+  .msg.retailer { background:#f1f1f1; align-self:flex-end; border-top-right-radius:3px; }
+  .msg .meta { font-size:11px; color:var(--muted); margin-top:3px; }
+  .tool { align-self:center; font-size:11px; color:var(--muted); background:#fafafa; border:1px dashed var(--line); border-radius:6px; padding:2px 8px; max-width:95%; }
+  .controls { border-top:1px solid var(--line); padding:10px 12px; display:flex; gap:8px; align-items:center; }
+  .controls input { flex:1; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:8px 12px; cursor:pointer; }
+  button.primary { background:var(--brand); color:#fff; border-color:var(--brand); }
+  button.danger { background:#fff; color:var(--bad); border-color:#f3c1bd; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .mic { width:44px; height:44px; border-radius:50%; font-size:18px; padding:0; }
+  .mic.rec { background:var(--bad); color:#fff; border-color:var(--bad); animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 6px rgba(180,35,24,.15); } }
+  .status { font-size:12px; color:var(--muted); padding:0 12px 8px; min-height:18px; }
+  /* right */
+  .sec { padding:10px 12px; border-bottom:1px solid var(--line); }
+  .sec:last-child { border-bottom:0; }
+  .sec h3 { font-size:12px; margin:0 0 6px; color:var(--muted); font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  td, th { padding:4px 4px; border-bottom:1px solid #f0f0f0; text-align:left; vertical-align:top; }
+  th { color:var(--muted); font-weight:500; } td.r, th.r { text-align:right; }
+  .why { color:var(--muted); font-size:11px; }
+  .total { font-weight:600; }
+  pre { background:#0f172a; color:#e2e8f0; padding:10px; border-radius:8px; font-size:11px; overflow:auto; max-height:260px; margin:0; }
+  .ev { font-size:12px; padding:3px 0; }
+  .empty { color:var(--muted); font-size:12px; padding:12px; }
+  label.tog { font-size:12px; color:var(--muted); display:flex; gap:4px; align-items:center; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Marico AI Telecaller · General Trade</h1>
+    <div class="sub">Browser call simulator (synthetic data, as-of <span id="asof">2026-11-20</span>) · Sarvam STT/LLM/TTS</div>
+  </div>
+  <div style="flex:1"></div>
+  <label class="tog"><input type="checkbox" id="voiceOut" checked> Agent voice</label>
+  <label class="tog"><input type="checkbox" id="autoListen" checked> Auto-listen after agent speaks</label>
+  <button onclick="showOutputs()">Outputs</button>
+</header>
+<main>
+  <section class="card">
+    <h2>Today's call queue <span class="chip" id="qcount"></span></h2>
+    <div class="scroll" id="queue"><div class="empty">Loading…</div></div>
+  </section>
+
+  <section class="card">
+    <div class="callhead">
+      <div>
+        <div class="t" id="rname">Select a retailer</div>
+        <div class="m" id="rmeta" style="color:var(--muted);font-size:12px"></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="primary" id="btnCall" onclick="startCall()" disabled>📞 Call</button>
+        <button class="danger" id="btnHang" onclick="hangup()" disabled>Hang up</button>
+      </div>
+    </div>
+    <div class="transcript scroll" id="transcript"><div class="empty">Pick a retailer from the queue and press Call. Speak with the mic (it stops automatically when you pause) or type as the retailer.</div></div>
+    <div class="status" id="status"></div>
+    <div class="controls">
+      <button class="mic" id="btnMic" onclick="toggleMic()" disabled title="Speak">🎤</button>
+      <input id="txt" placeholder="…or type what the retailer says (any language)" disabled
+             onkeydown="if(event.key==='Enter')sendText()">
+      <button id="btnSend" onclick="sendText()" disabled>Send</button>
+    </div>
+  </section>
+
+  <section class="col">
+    <div class="card" style="flex:1.1">
+      <h2>Live order <span id="ostatus" class="chip">-</span></h2>
+      <div class="scroll" id="order"><div class="empty">No items yet.</div></div>
+    </div>
+    <div class="card" style="flex:1">
+      <h2>Call brief (agent's context)</h2>
+      <div class="scroll" id="brief"><div class="empty">Select a retailer.</div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let current = null, callId = null, recorder = null, chunks = [], audioCtx = null, busy = false, player = null;
+const inr = n => '₹' + Number(n).toLocaleString('en-IN');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) { const t = await r.text(); throw new Error(r.status + ': ' + t); }
+  return r.json();
+}
+
+async function loadQueue() {
+  const q = await api('/api/queue');
+  $('qcount').textContent = q.filter(x => x.status === 'QUEUED').length + ' callable';
+  $('queue').innerHTML = q.map(x => `
+    <div class="q ${x.status !== 'QUEUED' ? 'blocked' : ''}" data-id="${x.retailer_id}" onclick="selectRetailer('${x.retailer_id}', ${x.status === 'QUEUED'})">
+      <div class="n">${esc(x.retailer_id)} · ${esc(x.name)}</div>
+      <div class="m">${esc(x.city)} · ${esc(x.language)} · ${esc(x.segment)} · window ${esc(x.window)}</div>
+      <div class="m">${x.status === 'QUEUED'
+        ? `<span class="chip">score ${x.score}</span><span class="chip">${x.due_skus} due</span>${x.oos_due ? `<span class="chip warn">${x.oos_due} OOS</span>` : ''}`
+        : `<span class="chip bad">${esc(x.status)}</span>`}</div>
+    </div>`).join('');
+}
+
+async function selectRetailer(id, callable) {
+  if (callId) return;
+  current = id;
+  document.querySelectorAll('.q').forEach(e => e.classList.toggle('sel', e.dataset.id === id));
+  const b = await api('/api/brief/' + id);
+  const r = b.retailer;
+  $('rname').textContent = `${r.Retailer_Name} (${r.Retailer_ID})`;
+  $('rmeta').textContent = `${r.City}, ${r.State} · ${r.Preferred_Language} · ${r.Outlet_Type} · ${r.Retailer_Segment} · Distributor ${r.Distributor_ID} · ${r.Synthetic_Contact_ID}`;
+  $('btnCall').disabled = !callable;
+  $('btnCall').title = callable ? '' : 'Do-not-call: dialling blocked';
+  renderBrief(b);
+  $('transcript').innerHTML = callable ? '<div class="empty">Ready. Press Call.</div>'
+    : '<div class="empty" style="color:var(--bad)">This retailer is flagged DO-NOT-CALL. The agent will not dial.</div>';
+  renderOrder(null);
+}
+
+function renderBrief(b) {
+  const rep = b.replenishment;
+  const rows = rep.pitch.map(l => `<tr><td>${esc(l.name)}<div class="why">${esc(l.reason)}</div></td>
+      <td class="r">${l.last_qty}</td><td class="r"><b>${l.suggested_qty}</b></td><td class="r">${l.stock}</td></tr>`).join('');
+  const oos = rep.oos_due.map(l => `<div class="ev">⚠ ${esc(l.name)}: out of stock → ${l.alternatives.map(a => esc(a.name)).join(', ') || 'no alternative'}</div>`).join('');
+  const xs = b.cross_sell.map((c, i) => `<div class="ev">${i === 0 ? '★' : '·'} <b>${esc(c.name)}</b> (${c.type}, suggest ${c.suggested_qty})<div class="why">${esc(c.why)}</div></div>`).join('');
+  $('brief').innerHTML = `
+    <div class="sec"><h3>Recommended replenishment (pitch ≈ ${inr(rep.pitch_value)} vs typical ${inr(rep.typical_order_value)})</h3>
+      <table><tr><th>Product</th><th class="r">Last</th><th class="r">Suggest</th><th class="r">Stock</th></tr>${rows || '<tr><td colspan=4>Nothing due</td></tr>'}</table></div>
+    ${oos ? `<div class="sec"><h3>Due but out of stock</h3>${oos}</div>` : ''}
+    <div class="sec"><h3>Cross-sell / upsell (max one pitch)</h3>${xs || '<div class="why">None</div>'}</div>
+    <div class="sec"><h3>Preferences</h3><div class="why">Brands: ${esc(b.retailer.Preferred_Brands)} · every ${b.retailer.Purchase_Frequency_Days} days · label: “${esc(b.retailer.Cross_Sell_Opportunity)}”</div></div>`;
+}
+
+function renderOrder(state) {
+  if (!state) { $('order').innerHTML = '<div class="empty">No items yet.</div>'; $('ostatus').textContent = '-'; return; }
+  const o = state.order;
+  const cls = {DRAFT: 'warn', READ_BACK: '', CONFIRMED: 'ok'}[o.status] || '';
+  $('ostatus').className = 'chip ' + cls; $('ostatus').textContent = o.status + (state.outcome ? ' · ' + state.outcome : '');
+  const rows = o.items.map(i => `<tr><td>${esc(i.display_name)}<div class="why">${esc(i.source.replace('_', ' '))}</div></td>
+      <td class="r">${i.quantity}</td><td class="r">${inr(i.unit_price_inr)}</td><td class="r">${inr(i.line_value_inr)}</td></tr>`).join('');
+  const evs = state.events.filter(e => !['order_line_set', 'order_line_removed'].includes(e.type)).map(e => {
+    const icon = {callback: '📅', complaint: '❗', escalation: '🧑‍💼', do_not_call: '⛔', market_insight: '💡', order_confirmed: '✅', wrong_person: '🚫', verbal_read_back_verified: '🔁', order_abandoned: '🗑'}[e.type] || '•';
+    const d = e.preferred_time || e.details || e.reason || e.insight || e.order_id || '';
+    return `<div class="ev">${icon} <b>${esc(e.type.replaceAll('_', ' '))}</b> ${esc(d)} ${e.ticket_id ? '· ' + e.ticket_id : ''}</div>`;
+  }).join('');
+  $('order').innerHTML = `
+    <div class="sec"><table><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Value</th></tr>
+      ${rows || '<tr><td colspan=4 class="why">Empty</td></tr>'}
+      <tr><td class="total">Total (${o.total_units} units)</td><td></td><td></td><td class="r total">${inr(o.total_value_inr)}</td></tr></table></div>
+    ${evs ? `<div class="sec"><h3>Call events</h3>${evs}</div>` : ''}
+    ${state.order_record ? `<div class="sec"><h3>Structured order record (OMS-ready) <button style="float:right;padding:2px 8px" onclick="dl()">Download JSON</button></h3><pre>${esc(JSON.stringify(state.order_record, null, 2))}</pre></div>` : ''}`;
+  window._record = state.order_record;
+}
+
+function dl() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(window._record, null, 2)], {type: 'application/json'}));
+  a.download = (window._record?.order_id || 'order') + '.json'; a.click();
+}
+
+function addMsg(who, text, meta) {
+  const t = $('transcript');
+  if (t.querySelector('.empty')) t.innerHTML = '';
+  t.insertAdjacentHTML('beforeend', `<div class="msg ${who}">${esc(text)}${meta ? `<div class="meta">${esc(meta)}</div>` : ''}</div>`);
+  t.scrollTop = t.scrollHeight;
+}
+function addTools(trace) {
+  const t = $('transcript');
+  (trace || []).filter(x => x.tool || x.language_rewrite).forEach(x => {
+    const s = x.tool ? `⚙ ${x.tool}(${Object.entries(x.args || {}).map(([k, v]) => `${k}=${typeof v === 'string' ? v.slice(0, 40) : v}`).join(', ')}) → ${x.result?.ok === false ? '✗ ' + (x.result.error || x.result.action_required || '') : '✓'}`
+                     : `⚙ language guardrail: rewrote reply into ${x.language_rewrite.target}`;
+    t.insertAdjacentHTML('beforeend', `<div class="tool">${esc(s).slice(0, 220)}</div>`);
+  });
+  t.scrollTop = t.scrollHeight;
+}
+const setStatus = s => $('status').textContent = s;
+const timingText = t => Object.entries(t || {}).filter(([, v]) => v).map(([k, v]) => `${k.replace('_s', '')} ${v}s`).join(' · ');
+
+function play(b64) {
+  return new Promise(res => {
+    if (!b64 || !$('voiceOut').checked) return res();
+    player = new Audio('data:audio/wav;base64,' + b64);
+    player.onended = res; player.onerror = res;
+    setStatus('🔊 Agent speaking…');
+    player.play().catch(res);
+  });
+}
+
+async function handleReply(r) {
+  addTools(r.trace);
+  addMsg('agent', r.reply, `${r.reply_lang} · ${timingText(r.timings)}`);
+  renderOrder(r.state);
+  await play(r.audio_b64);
+  if (r.state.ended) { endUi('Call ended · outcome: ' + (r.state.outcome || '-')); return; }
+  setStatus('Your turn (speak or type).');
+  if ($('autoListen').checked && $('voiceOut').checked && r.audio_b64 && !recorder) startRec();
+}
+
+async function startCall() {
+  if (!current) return;
+  $('transcript').innerHTML = '';
+  setBusy(true); setStatus('📞 Dialling…');
+  try {
+    const r = await api('/api/calls', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({retailer_id: current, voice: $('voiceOut').checked})});
+    callId = r.call_id;
+    addMsg('retailer', 'Hello?', 'call connected · ' + callId);
+    $('btnHang').disabled = false; $('btnCall').disabled = true;
+    setBusy(false);
+    await handleReply(r);
+  } catch (e) { setStatus('Error: ' + e.message); setBusy(false); }
+}
+
+async function sendTurn(form, shownText) {
+  if (!callId || busy) return;
+  setBusy(true); setStatus('🤔 Thinking…');
+  form.append('voice', $('voiceOut').checked);
+  try {
+    const r = await api(`/api/calls/${callId}/turn`, {method: 'POST', body: form});
+    addMsg('retailer', shownText || r.heard, r.stt ? `heard (${r.heard_lang}, p=${r.stt.language_probability ?? '-'})` : (r.heard_lang || ''));
+    setBusy(false);
+    await handleReply(r);
+  } catch (e) { setStatus('Error: ' + e.message); setBusy(false); }
+}
+
+function sendText() {
+  const v = $('txt').value.trim(); if (!v) return;
+  $('txt').value = '';
+  const f = new FormData(); f.append('text', v); sendTurn(f, v);
+}
+
+function setBusy(b) {
+  busy = b;
+  const live = !!callId;
+  $('btnMic').disabled = b || !live; $('txt').disabled = b || !live; $('btnSend').disabled = b || !live;
+}
+
+function endUi(msg) {
+  setStatus(msg); callId = null; stopRec(true);
+  $('btnHang').disabled = true; $('btnCall').disabled = false;
+  setBusy(false); $('btnMic').disabled = true; $('txt').disabled = true; $('btnSend').disabled = true;
+}
+
+async function hangup() {
+  if (!callId) return;
+  if (player) player.pause();
+  const s = await api(`/api/calls/${callId}/hangup`, {method: 'POST'});
+  renderOrder(s); endUi('Call ended · outcome: ' + (s.outcome || '-'));
+}
+
+// ---------- mic with simple silence detection ----------
+function toggleMic() { recorder ? stopRec() : startRec(); }
+
+async function startRec() {
+  if (busy || !callId) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
+    audioCtx = audioCtx || new AudioContext();
+    const src = audioCtx.createMediaStreamSource(stream), an = audioCtx.createAnalyser();
+    an.fftSize = 1024; src.connect(an);
+    const buf = new Float32Array(an.fftSize);
+    chunks = []; recorder = new MediaRecorder(stream, {mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : ''});
+    recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+    recorder.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      const cancelled = recorder?._cancel; recorder = null; $('btnMic').classList.remove('rec');
+      if (cancelled || !chunks.length) return;
+      const blob = new Blob(chunks, {type: 'audio/webm'});
+      const f = new FormData(); f.append('audio', blob, 'turn.webm'); sendTurn(f);
+    };
+    recorder.start(250);
+    $('btnMic').classList.add('rec'); setStatus('🎙 Listening… (pause to send, or click mic)');
+    let spoke = false, lastLoud = performance.now(); const t0 = performance.now();
+    const tick = () => {
+      if (!recorder || recorder.state !== 'recording') return;
+      an.getFloatTimeDomainData(buf);
+      const rms = Math.sqrt(buf.reduce((a, v) => a + v * v, 0) / buf.length);
+      const now = performance.now();
+      if (rms > 0.02) { spoke = true; lastLoud = now; }
+      if ((spoke && now - lastLoud > 1300) || now - t0 > 25000 || (!spoke && now - t0 > 12000)) {
+        if (!spoke) recorder._cancel = true, setStatus('No speech heard. Click 🎤 to try again.');
+        recorder.stop(); return;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  } catch (e) { setStatus('Mic error: ' + e.message + ' (use text input)'); }
+}
+function stopRec(cancel) { if (recorder && recorder.state === 'recording') { if (cancel) recorder._cancel = true; recorder.stop(); } }
+
+async function showOutputs() {
+  const o = await api('/api/outputs');
+  const w = window.open('', '_blank');
+  w.document.write(`<title>Outputs</title><pre style="font:12px monospace;white-space:pre-wrap">${esc(JSON.stringify(o, null, 2))}</pre>`);
+}
+
+loadQueue().catch(e => $('queue').innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`);
+</script>
+</body>
+</html>
